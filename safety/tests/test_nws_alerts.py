@@ -1,6 +1,5 @@
-"""Tests for safety/nws_alerts.py: the configured NWS veto events (Tornado / Dust Storm / High
-Wind Warning) OVER THE SITE make the monitor unsafe for the warning's duration; everything
-else is information only.
+"""Tests for safety/nws_alerts.py. Configured NWS veto events over the site make the
+monitor unsafe for the warning's duration. The fixture opts in to High Wind Warning vetoes.
 
 Fixtures: real api.weather.gov payloads (curl, 2026-09-24), trimmed. Core: NWS Lubbock's
 KLUB.SV.W.0263 (2026-09-21): its 16:11 CDT polygon covered the site, its 16:21 Cancel segment
@@ -483,6 +482,30 @@ def test_restart_restores_the_latch(env):
     assert env.log.vetoes()[-1]["result"].startswith("restored")
 
 
+def test_high_wind_warning_is_informational_after_veto_policy_change(env):
+    now = time.time()
+    env.nws.area = [derive(HWW, sent=now - 60, onset=now - 60,
+                           ends=now + 3600, expires=now + 3600)]
+    both(env.new(), now)
+    assert [rec["event"] for rec in latch(env)] == ["High Wind Warning"]
+
+    del env.cfg.HAZARD_VETO_EVENTS
+    p = env.new()
+    assert p.component(now + 1)["safe"] is True
+    assert latch(env) == []
+    assert env.log.vetoes()[-1]["result"] == (
+        "released at start-up: event no longer configured as a veto")
+
+    both(p, now + 1)
+    c = p.component(now + 1)
+    assert c["safe"] is True and c["veto"] == []
+    (at_site,) = c["at_site"]
+    assert at_site["event"] == "High Wind Warning"
+    assert at_site["veto_event"] is False and at_site["vetoes"] is False
+    (overlay,) = p.overlays(now + 1)
+    assert overlay["vetoes"] is False
+
+
 def test_restart_clamps_a_future_dated_latch(env):
     # the 2026-08 incident: a latch read under a clock 158 days behind
     first = time.time() + 158 * DAY
@@ -679,7 +702,7 @@ def test_veto_event_config_decides_which_events_veto(env):
 
 
 def test_default_veto_events_are_the_owners():
-    names = ["Tornado Warning", "Dust Storm Warning", "High Wind Warning"]
+    names = ["Tornado Warning", "Dust Storm Warning"]
     assert na.veto_event_names(types.SimpleNamespace(GEOCODE=SITE)) == names
     if getattr(config, "HAZARD_VETO_EVENTS", None) is not None:   # once config.py has it
         assert [n.lower() for n in na.veto_event_names(config)] == [n.lower() for n in names]

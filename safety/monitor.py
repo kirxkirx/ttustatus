@@ -948,8 +948,8 @@ class SafetyMonitor:
                 reasons.append("no internet — online services unreachable for %d min "
                                "(failing safe)" % (_finite(conn.get("offline_min")) or 0))
 
-        # NWS warnings OVER THE SITE. Only the configured veto events (Tornado / Dust
-        # Storm / High Wind Warning by default) can veto, each for the life of the warning
+        # NWS warnings OVER THE SITE. Only the configured veto events (Tornado and Dust
+        # Storm Warnings by default) can veto, each for the life of the warning
         # (the poller persists it; one no fresh query has listed for 24 h is released);
         # every other alert is display-only. With no veto held
         # an unavailable feed does not veto on its own, like the forecast and radar layers

@@ -12,17 +12,16 @@ Software running on the observatory Raspberry Pi. Two cooperating pieces:
 2. **Alpaca SafetyMonitor** (`safety_monitor.py` + `safety/`) — a small always-on daemon
    that aggregates **sun altitude**, **humidity**, **Weather Underground rain**, the
    **NWS forecast**, **GOES GLM lightning**, **MRMS radar** (from NOAA's AWS bucket or the
-   Iowa Environmental Mesonet, whichever has the newer frame), **NWS warnings** (a Tornado,
-   Dust Storm or High Wind Warning over the site, until the warning ends or until 24 h
+   Iowa Environmental Mesonet, whichever has the newer frame), **NWS warnings** (by default
+   a Tornado or Dust Storm Warning over the site, until the warning ends or until 24 h
    after NWS last listed it, whichever comes first), an
    **internet-loss watchdog** and a **clock check** (unsafe until chrony is synchronised
    to the GPS or an NTP server) into a single `IsSafe` boolean, served as an ASCOM **Alpaca
    SafetyMonitor** (device 0) so NINA can react (park/close on unsafe). The status page
    shows the monitor's state, endpoint, inputs, radar map, and log, plus a **Hazards** section:
    every active NWS alert on the map, and information-only smoke, wildfires, SPC outlook
-   and mesoscale discussions and storm reports, also drawn on the radar map. Only those
-   three (configurable) warnings can close the roof; everything else is shown, never
-   gated on.
+   and mesoscale discussions and storm reports, also drawn on the radar map. High Wind
+   Warnings are informational by default.
 
 Safety logic is fail-safe: anything unknown/stale ⇒ never silently safe. See
 **[README_SAFETY.md](README_SAFETY.md)** for the full design and reference.
@@ -146,7 +145,7 @@ safety_monitor.py        Alpaca SafetyMonitor daemon entry point
 run_safety_monitor.sh    loop launcher for the daemon (alternative to systemd, never both:
                          a second copy exits at once)
 safety/                  the daemon package (config, wu_poll, monitor, alpaca, ...)
-  nws_alerts.py          NWS active alerts: the Tornado/Dust Storm/High Wind Warning veto + map/list
+  nws_alerts.py          NWS active alerts, configurable warning vetoes, and map/list
   hazard_feeds.py        information-only hazard feeds (HMS, NIFC, SPC, LSR)
   dew.py                 the dew monitor (Alpaca device 1, off unless TTU_SAFETY_DEW=1)
   domes.py               dome status reports (display and weather log only; off unless a dome key is set)

@@ -538,8 +538,7 @@ def test_advertised_address_falls_back_to_hostname_not_loopback(monkeypatch):
 
 
 # --- NWS hazards: the narrow warning veto, and hazard INFORMATION (never gates) -----
-# The owner's rule: a Tornado / Dust Storm / High Wind Warning OVER THE SITE makes the
-# monitor unsafe for the life of the warning; everything else is information only.
+# A configured warning over the site makes the monitor unsafe for the life of the warning.
 
 class _StubHazards:
     """Stands in for NwsAlertsPoller / HazardFeedsPoller: returns (or raises) whatever the
@@ -905,8 +904,7 @@ def test_unavailable_component_of_a_buggy_module_is_replaced(env, write_inputs, 
 def test_hazard_config_defaults():
     from safety import config as c
     assert c.HAZARDS_ENABLED is True and c.HAZARD_FEEDS_ENABLED is True
-    assert c.HAZARD_VETO_EVENTS == ("Tornado Warning", "Dust Storm Warning",
-                                    "High Wind Warning")
+    assert c.HAZARD_VETO_EVENTS == ("Tornado Warning", "Dust Storm Warning")
     assert (c.HAZARD_POINT_POLL_SEC, c.HAZARD_AREA_POLL_SEC, c.HAZARD_STALE_AFTER_SEC) == \
         (60, 120, 600)
     assert c.HAZARD_LATCH_FILE.endswith("safety_hazard_latch.json")

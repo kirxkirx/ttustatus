@@ -608,20 +608,15 @@ def _parse_event_names(raw: str, var: str = "TTU_SAFETY_HAZARD_VETO_EVENTS") -> 
 
 
 # NWS event names (comma-separated, case-insensitive) that make the monitor UNSAFE while
-# one is in effect OVER THE SITE. The default three are the owner's choice — each means
-# conditions that endanger an open dome at this very spot: a tornado; a haboob (near-zero
-# visibility, abrasive dust driven into the optics); damaging wind (sustained 40+ mph or
-# gusts 58+ mph). Everything else NWS issues — Severe Thunderstorm Warnings included,
-# whose rain, hail and lightning the radar, GLM and WU layers already catch — is shown,
-# never gated on. Empty => every alert is display-only (warned loudly at startup).
+# one is in effect over the site. By default Tornado and Dust Storm Warnings veto. High
+# Wind Warnings are informational by default. An empty list makes every alert display-only
+# (announced at startup).
 HAZARD_VETO_EVENTS = _parse_event_names(_env_str(
-    "TTU_SAFETY_HAZARD_VETO_EVENTS", "Tornado Warning,Dust Storm Warning,High Wind Warning"))
-# A veto warning issued AHEAD of its onset (a High Wind Warning "from 10 AM Friday" is often
-# issued the afternoon before) vetoes from this long before its onset — time to park and
-# close — not from issuance: the owner asked for "the duration of the warning", and the
-# dome must not stay shut the whole night before a daytime wind event. Until then it is
-# shown as "scheduled". Tornado and Dust Storm Warnings take effect when issued, so this
-# never delays them, and a warning without an onset time vetoes at once.
+    "TTU_SAFETY_HAZARD_VETO_EVENTS", "Tornado Warning,Dust Storm Warning"))
+# A configured veto warning issued ahead of its onset starts vetoing this many seconds
+# before the onset to allow time to park and close. Until then it is shown as "scheduled".
+# Tornado and Dust Storm Warnings take effect when issued. A warning without an onset time
+# vetoes at once.
 HAZARD_VETO_ONSET_LEAD_SEC = _clamp("TTU_SAFETY_HAZARD_VETO_ONSET_LEAD_SEC",
                                     _env_int("TTU_SAFETY_HAZARD_VETO_ONSET_LEAD_SEC", 900), 0)
 # Cadences. The POINT query (/alerts/active?point=<site>: NWS's own answer to "what is in

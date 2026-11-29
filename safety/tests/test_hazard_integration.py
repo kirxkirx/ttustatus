@@ -203,7 +203,8 @@ def test_a_broken_hazard_module_is_reported_and_skipped(daemon, monkeypatch):
     with open(config.EVENT_LOG, encoding="utf-8") as f:
         log = f.read()
     assert "NWS alerts layer failed: ImportError: SyntaxError: invalid syntax" in log
-    assert "no veto for Tornado Warning, Dust Storm Warning, High Wind Warning" in log
+    assert any(line.endswith("no veto for Tornado Warning, Dust Storm Warning")
+               for line in log.splitlines())
     assert "hazard information layer failed: OSError: cache dir not writable" in log
     # ...and the state file says it too: an ENABLED layer that failed to start must not
     # read as one switched off on purpose (TTU_SAFETY_HAZARDS=0)

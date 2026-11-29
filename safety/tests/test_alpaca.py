@@ -168,7 +168,7 @@ def test_issafe_ignores_hazard_information_even_when_it_raises(tmp_path, monkeyp
 def test_setup_hazard_rows_when_unavailable_or_disabled(tmp_path, monkeypatch):
     c, mon = _client(tmp_path, monkeypatch)
     page = c.get("/setup").get_data(as_text=True)          # no pollers at all
-    assert "High Wind Warning)</td><td>disabled" in page
+    assert "(veto: Tornado Warning, Dust Storm Warning)</td><td>disabled" in page
     mon.hazards = _Stub(_hz(available=False, error="HTTP Error 503: Service Unavailable"))
     mon.hazard_feeds = _Stub(RuntimeError("feeds exploded"))
     r = c.get("/setup")

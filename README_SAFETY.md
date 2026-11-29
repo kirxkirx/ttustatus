@@ -76,7 +76,7 @@ read back), `.safety_state.*.tmp` beside the state file, and the page's
 | Humidity | `> 95 %` (clears again below 93 %, small hysteresis) | make_status_page.py (DHT) |
 | Rain | **any** WU station reports `precipRate > 0` (0 of N stations reporting counts as no rain: shown as a *rain check blind* warning, never a veto — see below) | this daemon |
 | Inputs freshness | `safety_inputs.json` missing or older than 10 min | fail-safe |
-| NWS warning | a **Tornado / Dust Storm / High Wind Warning** (`TTU_SAFETY_HAZARD_VETO_EVENTS`) in effect **over the site** — NWS's point query, the warning's polygon, or one of the site's zones (TXZ035 / TXC303) — for the warning's whole duration, persisted; released early when fresh queries no longer list it, and at most 24 h after NWS last listed it | this daemon |
+| NWS warning | by default, a **Tornado or Dust Storm Warning** (`TTU_SAFETY_HAZARD_VETO_EVENTS`) in effect **over the site** — NWS's point query, the warning's polygon, or one of the site's zones (TXZ035 / TXC303) — for the warning's whole duration, persisted; released early when fresh queries no longer list it, and at most 24 h after NWS last listed it | this daemon |
 
 The NWS forecast, GLM lightning, MRMS radar and connectivity layers are described in their
 own sections below. **Every other NWS alert and all the non-NWS hazard information** (NOAA
@@ -832,7 +832,7 @@ All optional; defaults suit the Pi. Set them in the systemd unit or before launc
 | `TTU_SAFETY_CLOCK_GRACE_SEC` | `600` | once the clock was confirmed, a failed check is tolerated this long (a chronyd restart); a clock step ends it (0 … 3600) |
 | `TTU_SAFETY_CHRONYC` | `chronyc` | the chronyc program to ask |
 | `TTU_SAFETY_HAZARDS` | `1` | enable the NWS active-alerts layer (`0` disables it: no warning veto, no alert lists or map areas) |
-| `TTU_SAFETY_HAZARD_VETO_EVENTS` | `Tornado Warning,Dust Storm Warning,High Wind Warning` | NWS events that make the monitor UNSAFE while in effect over the site: until the warning's end, or until 24 h after NWS last listed it, whichever comes first (comma list, case-insensitive; empty = every alert display-only, announced at startup; a name NWS does not know is kept but warned about) |
+| `TTU_SAFETY_HAZARD_VETO_EVENTS` | `Tornado Warning,Dust Storm Warning` | NWS events that make the monitor UNSAFE while in effect over the site, until the warning's end or until 24 h after NWS last listed it, whichever comes first. The list is comma-separated and case-insensitive. An empty list makes every alert informational. Startup logs report empty lists and unrecognized names. |
 | `TTU_SAFETY_HAZARD_VETO_ONSET_LEAD_SEC` | `900` | a veto warning issued ahead of its onset vetoes from this long before the onset (shown as *scheduled* until then) |
 | `TTU_SAFETY_HAZARD_POINT_POLL_SEC` | `60` | `/alerts/active?point=<site>` cadence — the veto's fast path (min 30) |
 | `TTU_SAFETY_HAZARD_AREA_POLL_SEC` | `120` | `/alerts/active?area=<states>` cadence — the map, the lists, the local site test (min 60) |
@@ -1227,15 +1227,13 @@ for both monitors. Download freshness is checked separately.
 ### NWS alerts component (the hazard veto)
 
 In its own thread (`safety/nws_alerts.py`) the daemon follows the **active NWS alerts**
-(api.weather.gov, free, no key). **Only the configured veto events — by default Tornado
-Warning, Dust Storm Warning and High Wind Warning (`TTU_SAFETY_HAZARD_VETO_EVENTS`) — can
-make the monitor UNSAFE, and only while one is in effect over the observing site, for
-the duration of the warning** — or until 24 h after NWS last listed it, if that comes
-first (*A veto that cannot be confirmed gone*, below). Every other alert — Severe Thunderstorm Warnings, watches,
-advisories, statements, the civil emergency messages NWS relays — is **information
-only**: listed on the status page and `/setup` and drawn on the radar map, never part of
-`IsSafe` (tests enforce this). The rain, hail and lightning of a severe storm are already
-caught by the WU, radar and GLM layers.
+(api.weather.gov, free, no key). **Tornado and Dust Storm Warnings** are the default veto
+events (`TTU_SAFETY_HAZARD_VETO_EVENTS`). A configured warning over the observing site
+makes the monitor UNSAFE until it ends or until 24 h after NWS last listed it, whichever
+comes first (*A veto that cannot be confirmed gone*, below). **High Wind Warnings are
+informational by default**. They appear on the status page, `/setup` and the radar map along
+with Severe Thunderstorm Warnings, watches, advisories, statements and civil emergency
+messages. The WU, radar and GLM layers cover rain, hail and lightning.
 
 Three queries (the third brings in civil emergency messages the other two miss):
 
@@ -1333,13 +1331,12 @@ write keeps the veto in memory, is retried at most once a minute and logged at m
 closed. A veto that ran out while the daemon was not running is released at start-up with
 a log line and a `HAZARD-VETO` event (*"released at start-up: ended 18:45 CDT"*), never
 silently; an entry of the file that cannot be read arms the placeholder veto, as an
-unreadable file does (below). A file written by a version before the 24 h bound (no bound
-saved with a veto) did not keep the last sighting current: its 24 h are counted from the
-restart instead (one more day at most; the file is rewritten with the bound at once), so
-the upgrade restart does not drop a long warning NWS is still listing. A warning issued **ahead of its onset** (a High Wind Warning "from 10 AM Friday"
-is often issued the afternoon before) vetoes from 15 min before the onset
-(`TTU_SAFETY_HAZARD_VETO_ONSET_LEAD_SEC`), not from issuance: the veto covers the
-warning's duration, and the dome does not stay shut all night before a daytime wind event.
+unreadable file does (below). The daemon also releases and logs saved vetoes for events
+removed from `TTU_SAFETY_HAZARD_VETO_EVENTS`. A file written by a version before the 24 h
+bound may hold a long warning with an out-of-date last sighting. The daemon counts its
+24 h from the restart and rewrites the file with that bound. A configured veto event
+issued **ahead of its onset** starts vetoing 15 min before the onset
+(`TTU_SAFETY_HAZARD_VETO_ONSET_LEAD_SEC`).
 Until then the page and `/setup` show it as *scheduled*. Once a veto has started it
 stays in effect until it is released. Tornado and Dust Storm Warnings take effect when
 issued. The onset check also uses NWS's own `sent` times, so a Pi clock running behind
@@ -1390,7 +1387,9 @@ vetoes in the new clock as they were: a forward step of a day or more releases t
 veto will be released earlier — the 24 h bound comes first, as for every warning with more
 than a day to run, even while NWS lists it every minute (each listing moves that time on,
 in one-hour steps) — the time it is held to as well, never that time alone. The IsSafe
-reason (the "Why unsafe" list on `/setup` and the page) reads, for example:
+reason (the "Why unsafe" list on `/setup` and the page) uses the wording below. The High
+Wind Warning examples assume it is configured as a veto.
+
 - *"NWS Tornado Warning in effect for the site until 18:45 CDT (NWS Lubbock TX)"*;
 - *"NWS High Wind Warning in effect for the site until Wed 08:12 CDT; held until Tue 17:12
   CDT unless NWS lists it again (NWS Lubbock TX)"*, with *"; not re-confirmed by a fresh

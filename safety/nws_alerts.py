@@ -1,6 +1,6 @@
-"""NWS active alerts for the SafetyMonitor: the configured veto events (by default Tornado,
-Dust Storm and High Wind Warnings) make the monitor UNSAFE while they are in effect OVER
-THE SITE; every other alert on the radar map is INFORMATION ONLY and never touches IsSafe.
+"""Active NWS alerts for the SafetyMonitor. Configured veto events make the monitor UNSAFE
+while in effect over the site. By default Tornado and Dust Storm Warnings veto, and High
+Wind Warnings are informational.
 
 Three queries, all api.weather.gov (free, no key; NWS asks for a User-Agent; gzip, capped):
 
@@ -89,7 +89,7 @@ HTTP_TIMEOUT = 20                     # s per request
 HTTP_DEADLINE_SEC = 2 * HTTP_TIMEOUT
 
 # Contract defaults (config.py owns the env parsing; these apply to a cfg without them).
-DEFAULT_VETO_EVENTS = "Tornado Warning,Dust Storm Warning,High Wind Warning"
+DEFAULT_VETO_EVENTS = "Tornado Warning,Dust Storm Warning"
 DEFAULT_POINT_POLL_SEC = 60
 DEFAULT_AREA_POLL_SEC = 120
 DEFAULT_STALE_AFTER_SEC = 600
@@ -1387,6 +1387,7 @@ class NwsAlertsPoller:
             self._emit([self._placeholder(now, "hazard latch file unreadable")])
             return
         events, unreadable = [], 0
+        veto_set = _veto_set(self.cfg)
         for it in items:
             if not isinstance(it, dict) or not isinstance(it.get("key"), str) or not it["key"]:
                 # An entry that cannot be read (not an object, no key: a damaged or foreign
@@ -1441,11 +1442,17 @@ class NwsAlertsPoller:
             # force was dropped at the upgrade restart. From now it is one more day at
             # most, and the file carries this version's cap from the next write on.
             self._bound_unseen(rec, now)
-            if self._hold_until(rec) <= now:
-                # It ran out while the daemon was not running. Released here — and said
-                # so, like every other release: a veto must never vanish without a trace.
-                self._latch_dirty = True
+            # Apply the current policy to saved warnings. Keep holds for unreadable alerts
+            # whose event could not be determined.
+            event_name = _norm_event(rec["event"])
+            why = None
+            if (event_name not in ("", "nws alert") and rec["key"] != "latch-file-unreadable"
+                    and event_name not in veto_set):
+                why = "event no longer configured as a veto"
+            elif self._hold_until(rec) <= now:
                 why = self._release_why(rec, now)
+            if why is not None:
+                self._latch_dirty = True
                 events.append({"reason": "NWS %s" % rec["event"], "source": "latch",
                                "result": "released at start-up: " + why, "key": rec["key"]})
                 log.warning("HAZARD VETO released at start-up: NWS %s (%s): %s",
