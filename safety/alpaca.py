@@ -61,6 +61,23 @@ def _ci_get(mapping, key, default=None):
     return default
 
 
+def _connection_client():
+    """Identify a caller across HTTP requests by its peer address and optional Alpaca ClientID."""
+    raw = _ci_get(request.form, "ClientID")
+    if raw is None:
+        raw = _ci_get(request.args, "ClientID", "0")
+    raw = raw.strip()
+    if not raw.isascii() or not raw.isdecimal():
+        return None
+    digits = raw.lstrip("0") or "0"
+    if len(digits) > 10:
+        return None
+    client_id = int(digits)
+    if client_id > 0xFFFFFFFF:
+        return None
+    return (request.remote_addr or "", client_id)
+
+
 def create_app(monitor, cfg) -> Flask:
     app = Flask(__name__)
     txn = _Txn()
@@ -161,7 +178,13 @@ def create_app(monitor, cfg) -> Flask:
             raw = _ci_get(request.form, "Connected")
             if raw is None:
                 return fail(ERR_INVALID_VALUE, "missing required parameter 'Connected'")
-            monitor.set_connected(str(raw).strip().lower() == "true", d)
+            value = raw.strip().lower()
+            if value not in ("true", "false"):
+                return fail(ERR_INVALID_VALUE, "Connected must be true or false")
+            client = _connection_client()
+            if client is None:
+                return fail(ERR_INVALID_VALUE, "ClientID must be an unsigned 32-bit integer")
+            monitor.set_connected(value == "true", d, client=client)
             return ok()
         return fail(ERR_NOT_IMPLEMENTED, f"cannot set: {action}")
 

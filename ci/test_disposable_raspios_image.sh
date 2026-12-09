@@ -213,13 +213,22 @@ devs = json.loads(get("/management/v1/configureddevices"))["Value"]
 assert sorted((d["DeviceType"], d["DeviceNumber"]) for d in devs) == [
     ("SafetyMonitor", 0), ("SafetyMonitor", 1)], devs
 for n in (0, 1):
-    # as NINA and the dome driver do: connect first, then ask (unconnected: error 1031)
-    r = put("/api/v1/safetymonitor/%d/connected" % n, Connected="true", ClientID="7",
-            ClientTransactionID="5")
+    device = f"/api/v1/safetymonitor/{n}"
+    for client_id in ("7", "8"):
+        r = put(device + "/connected", Connected="true", ClientID=client_id)
+        assert r["ErrorNumber"] == 0, r
+    # Cam2 disconnects. Cam1 must still be connected and able to read the real verdict.
+    r = put(device + "/connected", Connected="false", ClientID="8")
     assert r["ErrorNumber"] == 0, r
-    r = json.loads(get("/api/v1/safetymonitor/%d/issafe?ClientTransactionID=7" % n))
+    r = json.loads(get(device + "/connected?ClientID=7"))
+    assert r["ErrorNumber"] == 0 and r["Value"] is True, r
+    r = json.loads(get(device + "/issafe?ClientID=7&ClientTransactionID=7"))
     assert r["ErrorNumber"] == 0 and isinstance(r["Value"], bool), r
     print("device %d IsSafe:" % n, r["Value"])
+    r = put(device + "/connected", Connected="false", ClientID="7")
+    assert r["ErrorNumber"] == 0, r
+    r = json.loads(get(device + "/issafe?ClientID=7"))
+    assert r["ErrorNumber"] == 0x407, r
 st = json.loads(get("/status"))
 clock, radar = st["components"]["clock"], st["components"]["radar"]
 assert clock["enabled"] and clock["state"] in ("synchronised", "grace", "unconfirmed"), clock

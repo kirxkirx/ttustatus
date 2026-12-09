@@ -736,7 +736,7 @@ class SafetyMonitor:
         self._dew_last_read = None      # monotonic time a client last read IsSafe(1)
         self._lock = threading.Lock()
         self._eval_lock = threading.Lock()   # serialize whole evaluations
-        self._connected: dict = {}      # Alpaca device number -> its Connected flag
+        self._connected_clients: dict[int, set[tuple[str, int]]] = {}
         # Fail-safe start: assume humidity-unsafe until a fresh reading below the clear
         # threshold proves otherwise (the in-memory hysteresis latch isn't persisted, so
         # a restart in the 93-95% hold band must not silently report safe).
@@ -1604,12 +1604,18 @@ class SafetyMonitor:
         with self._lock:
             return dict(self._state)
 
-    def set_connected(self, value: bool, device=None):
-        """The Alpaca Connected flag of one device (default: the main monitor)."""
+    def set_connected(self, value: bool, device=None, *, client: tuple[str, int] = ("", 0)):
+        """Register or release this client on one device. Retried writes are idempotent."""
+        number = self.cfg.DEVICE_NUMBER if device is None else device
         with self._lock:
-            self._connected[self.cfg.DEVICE_NUMBER if device is None else device] = bool(value)
+            clients = self._connected_clients.setdefault(number, set())
+            if value:
+                clients.add(client)
+            else:
+                clients.discard(client)
 
     def is_connected(self, device=None) -> bool:
+        """The shared device stays connected until its last client disconnects."""
+        number = self.cfg.DEVICE_NUMBER if device is None else device
         with self._lock:
-            return bool(self._connected.get(
-                self.cfg.DEVICE_NUMBER if device is None else device, False))
+            return bool(self._connected_clients.get(number))

@@ -1,13 +1,18 @@
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+import pytest
 
 from safety import config, wu_poll
 from safety.alpaca import create_app
+from safety.dew import DewMonitor
 from safety.eventlog import EventLog
 from safety.monitor import RainPoller, SafetyMonitor
 
 
-def _client(tmp_path, monkeypatch, sun=-10.0, humidity=40.0):
+def _client(tmp_path, monkeypatch, sun=-10.0, humidity=40.0, *, with_dew=False):
     monkeypatch.setattr(config, "INPUTS_FILE", str(tmp_path / "i.json"))
     monkeypatch.setattr(config, "STATE_FILE", str(tmp_path / "s.json"))
     monkeypatch.setattr(config, "LATCH_FILE", str(tmp_path / "l.json"))
@@ -20,7 +25,8 @@ def _client(tmp_path, monkeypatch, sun=-10.0, humidity=40.0):
         json.dump({"ts": time.time(), "sun_altitude_deg": sun,
                    "humidity_pct": humidity}, f)
     log = EventLog(config.EVENT_LOG)
-    mon = SafetyMonitor(config, log, RainPoller(config, log))
+    dew = DewMonitor(config) if with_dew else None
+    mon = SafetyMonitor(config, log, RainPoller(config, log), dew=dew)
     app = create_app(mon, config)
     app.testing = True
     return app.test_client(), mon
@@ -56,6 +62,94 @@ def test_connect_then_issafe_true(tmp_path, monkeypatch):
     body = c.get("/api/v1/safetymonitor/0/issafe").get_json()
     assert body["ErrorNumber"] == 0
     assert body["Value"] is True
+
+
+def _put_connection(client, device, value, client_id=None, transaction=1):
+    form = {"Connected": value, "ClientTransactionID": transaction}
+    if client_id is not None:
+        form["clientid"] = client_id
+    body = client.put(f"/api/v1/safetymonitor/{device}/connected", data=form).get_json()
+    assert body["ErrorNumber"] == 0, body
+    assert body["ClientTransactionID"] == transaction
+
+
+@pytest.mark.parametrize("device,other_device,safe", [(0, 1, True), (1, 0, False)])
+@pytest.mark.parametrize("second_address,first_id,second_id", [
+    pytest.param("192.0.2.1", 7, 8, id="shared-address"),
+    pytest.param("192.0.2.2", 7, 7, id="shared-client-id"),
+    pytest.param("192.0.2.2", None, None, id="no-client-id"),
+])
+def test_one_client_disconnects_while_another_keeps_observing(
+        tmp_path, monkeypatch, device, other_device, safe, second_address, first_id, second_id):
+    first, _ = _client(tmp_path, monkeypatch, with_dew=True)
+    second = first.application.test_client()
+    first.environ_base["REMOTE_ADDR"] = "192.0.2.1"
+    second.environ_base["REMOTE_ADDR"] = second_address
+    path = f"/api/v1/safetymonitor/{device}"
+
+    _put_connection(second, other_device, "true", second_id)
+    assert first.get(path + "/connected").get_json()["Value"] is False
+    _put_connection(first, device, "true", first_id)
+    _put_connection(second, device, "true", second_id)
+    _put_connection(second, device, "false", second_id, transaction=2)
+    _put_connection(second, device, "false", second_id, transaction=3)  # retry
+
+    assert first.get(path + "/connected").get_json()["Value"] is True
+    verdict = first.get(path + "/issafe").get_json()
+    assert verdict["ErrorNumber"] == 0 and verdict["Value"] is safe
+    state = first.get("/status").get_json()
+    assert state["connected"] is True and state["dew"]["connected"] is True
+
+    _put_connection(first, device, "true", first_id, transaction=2)  # retry
+    _put_connection(first, device, "false", first_id, transaction=3)
+    assert first.get(path + "/connected").get_json()["Value"] is False
+    assert first.get(path + "/issafe").get_json()["ErrorNumber"] == 0x407
+    assert second.get(f"/api/v1/safetymonitor/{other_device}/connected").get_json()["Value"] is True
+
+
+def test_concurrent_disconnect_and_connect_keep_the_joining_client(tmp_path, monkeypatch):
+    leaving, _ = _client(tmp_path, monkeypatch)
+    joining = leaving.application.test_client()
+    _put_connection(leaving, 0, "true", 1)
+    ready = Barrier(2)
+
+    def update(client, value, client_id):
+        ready.wait(timeout=10)
+        _put_connection(client, 0, value, client_id)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        leave = pool.submit(update, leaving, "false", 1)
+        join = pool.submit(update, joining, "true", 2)
+        leave.result()
+        join.result()
+
+    assert joining.get("/api/v1/safetymonitor/0/connected").get_json()["Value"] is True
+    _put_connection(joining, 0, "false", 2)
+    assert joining.get("/api/v1/safetymonitor/0/connected").get_json()["Value"] is False
+
+
+@pytest.mark.parametrize("query_id,form_id", [("0007", 7), ("0", None), ("4294967295", 4294967295)])
+def test_client_id_is_numeric_across_puts(tmp_path, monkeypatch, query_id, form_id):
+    c, _ = _client(tmp_path, monkeypatch)
+    path = "/api/v1/safetymonitor/0/connected"
+    reply = c.put(path, query_string={"CLIENTID": query_id}, data={"Connected": "True"})
+    assert reply.get_json()["ErrorNumber"] == 0
+    _put_connection(c, 0, "false", form_id)
+    assert c.get(path).get_json()["Value"] is False
+
+
+@pytest.mark.parametrize("fields", [
+    {"Connected": "typo", "ClientID": "7"},
+    {"Connected": "false", "ClientID": "invalid"},
+    {"Connected": "false", "ClientID": "-1"},
+    {"Connected": "false", "ClientID": "4294967296"},
+])
+def test_invalid_connection_update_preserves_the_connection(tmp_path, monkeypatch, fields):
+    c, _ = _client(tmp_path, monkeypatch)
+    _put_connection(c, 0, "true", 7)
+    path = "/api/v1/safetymonitor/0/connected"
+    assert c.put(path, data=fields).get_json()["ErrorNumber"] == 0x401
+    assert c.get(path).get_json()["Value"] is True
 
 
 def test_issafe_false_when_sun_up(tmp_path, monkeypatch):

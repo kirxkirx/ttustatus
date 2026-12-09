@@ -763,6 +763,12 @@ Equipment → Safety Monitor → **ASCOM Alpaca**. Discovery (UDP 32227) should 
 Then in the Advanced Sequencer add the **"Unsafe" trigger** (park mount / close dome) so
 NINA reacts automatically.
 
+Both NINA cameras can connect to device **0** on the same Pi. When one disconnects, the
+other can keep reading `IsSafe`. Each device stays connected until its last client
+disconnects. The daemon identifies clients by their source IP and Alpaca `ClientID`
+(default `0` when omitted). Clients sharing a source IP need distinct IDs for independent
+connections. Restarting the daemon clears the connections on both devices.
+
 Discovery also lists `TTU Dew Monitor` (device **1**). **Do not select it in NINA**: it is
 the rain-sensor override for the dome driver, not a weather verdict (see
 [Dew monitor](#dew-monitor-alpaca-device-1)).
