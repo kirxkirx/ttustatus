@@ -146,7 +146,10 @@ HTTP_TIMEOUT = 15               # s per WU request
 RAIN_THRESHOLD = 0.0            # in/hr; precipRate strictly greater than this = rain
 
 # --- safety thresholds ------------------------------------------------------
-SUN_UNSAFE_ABOVE_DEG = 0.0      # unsafe when sun altitude > 0 (no refraction/size)
+# Unsafe when the altitude of the Sun's centre is above -1° (no refraction / angular-size
+# correction). Sunrise and sunset (upper limb on the horizon) are at about -0.833°, so the
+# monitor turns UNSAFE about a minute before sunrise and SAFE about a minute after sunset.
+SUN_UNSAFE_ABOVE_DEG = -1.0
 RAIN_POLL_SUN_BELOW_DEG = 5.0   # only poll WU when sun altitude < this (save calls)
 HUMIDITY_UNSAFE_ABOVE = 95.0    # unsafe when humidity > 95 %
 HUMIDITY_CLEAR_BELOW = 93.0     # hysteresis: clear humidity-unsafe below this

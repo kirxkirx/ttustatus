@@ -1529,7 +1529,7 @@ class SafetyMonitor:
             return False
         safe = sun_alt <= self.cfg.SUN_UNSAFE_ABOVE_DEG
         if not safe:
-            reasons.append(f"sun above horizon ({sun_alt:.1f}° > "
+            reasons.append(f"sun too high ({sun_alt:.1f}° > "
                            f"{self.cfg.SUN_UNSAFE_ABOVE_DEG:g}°)")
         return safe
 

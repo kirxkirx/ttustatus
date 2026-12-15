@@ -23,13 +23,19 @@ def test_unsafe_when_sun_up(env, write_inputs):
     write_inputs(env["cfg"], sun=2.5, humidity=40.0)
     st = env["monitor"].evaluate()
     assert st["is_safe"] is False
-    assert any("sun above horizon" in r for r in st["reasons"])
+    assert any("sun too high" in r for r in st["reasons"])
 
 
-def test_sun_exactly_zero_is_safe(env, write_inputs):
-    # unsafe is strictly > 0; exactly 0 stays safe
-    write_inputs(env["cfg"], sun=0.0, humidity=40.0)
+def test_sun_limit_is_one_degree_below_the_horizon(env, write_inputs):
+    # unsafe is strictly > -1°: exactly -1° stays safe, the horizon itself is unsafe
+    assert env["cfg"].SUN_UNSAFE_ABOVE_DEG == -1.0
+    write_inputs(env["cfg"], sun=-1.0, humidity=40.0)
     assert env["monitor"].evaluate()["is_safe"] is True
+    for alt in (-0.9, -0.833, 0.0):
+        write_inputs(env["cfg"], sun=alt, humidity=40.0)
+        st = env["monitor"].evaluate()
+        assert st["is_safe"] is False, alt
+        assert any("sun too high" in r and "> -1°" in r for r in st["reasons"]), alt
 
 
 def test_unsafe_when_humidity_high(env, write_inputs):

@@ -72,7 +72,7 @@ read back), `.safety_state.*.tmp` beside the state file, and the page's
 | Input | Unsafe when | Source |
 |------|-------------|--------|
 | System clock | chrony is **not synchronised to the GPS or an NTP server** (`chronyc tracking`), or its error bound is over 1 s — every other row is computed from the clock (see *Clock robustness*) | this daemon |
-| Sun altitude | `> 0°` (no refraction / angular-size correction) | make_status_page.py |
+| Sun altitude | `> −1°` (Sun's centre, no refraction / angular-size correction; sunrise is at about −0.833°, so the monitor turns UNSAFE about a minute before sunrise) | make_status_page.py |
 | Humidity | `> 95 %` (clears again below 93 %, small hysteresis) | make_status_page.py (DHT) |
 | Rain | **any** WU station reports `precipRate > 0` (0 of N stations reporting counts as no rain: shown as a *rain check blind* warning, never a veto — see below) | this daemon |
 | Inputs freshness | `safety_inputs.json` missing or older than 10 min | fail-safe |
